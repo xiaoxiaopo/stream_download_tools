@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HLSGo 视频下载器</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<nav class="tabs" id="tabs">
+  <button class="tab on" data-tab="queue">下载队列<span class="count" id="queue-count"></span></button>
+  <button class="tab" data-tab="history">下载历史</button>
+  <button class="tab" data-tab="settings">设置</button>
+</nav>
+
+<main>
+  <!-- 下载队列 -->
+  <section class="view on" id="view-queue">
+    <div class="toolbar">
+      <button class="btn primary" id="btn-new"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>新建任务</button>
+      <div class="summary" id="queue-summary"></div>
+    </div>
+    <div id="tool-banner"></div>
+    <div class="panel list" id="queue-list"></div>
+    <div class="empty" id="queue-empty">队列为空。点上方“新建任务”添加下载。<br><span>暂停后可以继续；关闭程序后，未完成的分片下次会接着下。</span></div>
+  </section>
+
+  <!-- 下载历史 -->
+  <section class="view" id="view-history">
+    <div class="toolbar">
+      <div class="summary left" id="history-summary"></div>
+      <button class="btn" id="btn-clear-history">清空全部历史</button>
+    </div>
+    <div class="panel list" id="history-list"></div>
+    <div class="empty" id="history-empty">还没有历史任务。<br><span>已完成、失败和已取消的任务会出现在这里；删除记录不会删除视频文件。</span></div>
+  </section>
+
+  <!-- 设置 -->
+  <section class="view" id="view-settings">
+    <div class="sec">
+      <div class="sec-head"><h2>外部工具</h2><button class="btn text act" id="btn-recheck"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>重新检查</button></div>
+      <div class="panel" id="tools-panel"></div>
+      <div id="tools-extra"></div>
+    </div>
+
+    <div class="sec">
+      <div class="sec-head"><h2>保存位置与格式</h2></div>
+      <div class="panel">
+        <div class="row">
+          <div class="txt"><div class="name">默认保存目录</div><div class="hint">新建任务时默认保存到这里，也可以在新建任务窗口里临时改。</div></div>
+          <div class="ctl"><input class="input mono" id="set-output" readonly><button class="btn" id="btn-pick-output">选择…</button><button class="btn text" id="btn-open-output">打开</button></div>
+        </div>
+        <div class="row">
+          <div class="txt"><div class="name">默认输出格式</div><div class="hint" id="set-format-hint"></div></div>
+          <div class="ctl"><select class="select wide" id="set-format"><option value="mp4">MP4（推荐）</option><option value="mkv">MKV</option><option value="ts">TS</option><option value="m4a">M4A（仅音频）</option></select></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sec">
+      <div class="sec-head"><h2>网络</h2></div>
+      <div class="panel">
+        <div class="row">
+          <div class="txt"><div class="name">代理地址</div><div class="hint">支持 http、https、socks5，留空表示直连。工具下载、链接解析和分片下载都会用到。</div><div class="err-text" data-err="proxy_url"></div></div>
+          <div class="ctl"><input class="input mono" id="set-proxy" placeholder="例如 http://127.0.0.1:7890" spellcheck="false"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sec">
+      <div class="sec-head"><h2>下载性能</h2></div>
+      <div class="panel">
+        <div class="row">
+          <div class="txt"><div class="name">同时下载任务数</div><div class="hint">调大立即生效，调小等当前任务结束后生效</div></div>
+          <div class="ctl"><select class="select" id="set-concurrent"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></div>
+        </div>
+        <div class="row">
+          <div class="txt"><div class="name">分片并发数</div><div class="hint">每个视频同时开几条连接；经常出现 403 或 429 时调低。只作用于 Go 分片下载</div></div>
+          <div class="ctl"><select class="select" id="set-workers"><option>2</option><option>4</option><option>8</option><option>16</option><option>32</option></select></div>
+        </div>
+        <div class="row">
+          <div class="txt"><div class="name">失败重试次数</div><div class="hint">单个请求失败后最多再试几次；403、404 这类明确拒绝的错误不会重试</div></div>
+          <div class="ctl"><select class="select" id="set-retries"><option>1</option><option>3</option><option>5</option><option>8</option><option>10</option></select></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sec">
+      <div class="sec-head"><h2>运行日志</h2></div>
+      <div class="panel">
+        <div class="row">
+          <div class="txt"><div class="name">日志文件</div><div class="hint">连接超时、连接被拒、每次重试、yt-dlp 的警告、删不掉的临时文件都会记下来，保留最近 7 天。链接里的凭证和代理密码会自动隐藏。</div><div class="path" id="log-dir"></div></div>
+          <div class="ctl"><button class="btn" id="btn-view-log">查看最近日志</button><button class="btn text" id="btn-open-log">打开文件夹</button></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sec">
+      <div class="sec-head"><h2>登录与防盗链</h2></div>
+      <details class="panel fold" id="auth-fold">
+        <summary class="row">
+          <div class="txt"><div class="name">浏览器 Cookie、cookies.txt、User-Agent、Referer</div><div class="hint">遇到需要登录、Cloudflare 拦截或 403 时再设置，平时保持默认即可</div></div>
+          <div class="ctl chev"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></div>
+        </summary>
+        <div class="row">
+          <div class="txt"><div class="name">浏览器 Cookie</div><div class="hint">让 yt-dlp 读取浏览器的登录状态。Chrome 127 及以上通常读不到，请改用 cookies.txt</div></div>
+          <div class="ctl"><select class="select wide" id="set-browser">
+            <option value="">不使用</option><option value="chrome">Chrome</option><option value="edge">Edge</option><option value="firefox">Firefox</option>
+            <option value="brave">Brave</option><option value="chromium">Chromium</option><option value="opera">Opera</option><option value="vivaldi">Vivaldi</option><option value="whale">Whale</option>
+          </select></div>
+        </div>
+        <div class="row">
+          <div class="txt"><div class="name">cookies.txt</div><div class="hint">Netscape / Mozilla 格式；和浏览器 Cookie 二选一，选了一个会自动取消另一个</div><div class="path" id="set-cookies-path">未选择</div></div>
+          <div class="ctl"><button class="btn" id="btn-pick-cookies">选择…</button><button class="btn text" id="btn-clear-cookies">清除</button></div>
+        </div>
+        <div class="row">
+          <div class="txt"><div class="name">User-Agent</div><div class="hint">Cloudflare 拦截时填浏览器的完整 UA；同时用于 yt-dlp 和 Go 分片下载</div></div>
+          <div class="ctl"><input class="input mono" id="set-ua" placeholder="留空使用内置的浏览器 UA" spellcheck="false"></div>
+        </div>
+        <div class="row">
+          <div class="txt"><div class="name">Referer</div><div class="hint">防盗链用的来源页地址，只用于 Go 分片下载</div><div class="err-text" data-err="referer"></div></div>
+          <div class="ctl"><input class="input mono" id="set-referer" placeholder="例如 https://example.com/watch/123" spellcheck="false"></div>
+        </div>
+        <div class="row help">
+          <div class="txt"><div class="hint">
+            Chrome 127 及以上把 Cookie 的解密密钥绑定到了浏览器自己，外部程序读不出来，会报 <span class="mono">Failed to decrypt with DPAPI</span>。关掉浏览器或更新 yt-dlp 都没用，请改用 cookies.txt：
+            在浏览器里装一个导出扩展（例如 “Get cookies.txt LOCALLY”），打开目标网站播放一次视频后导出，再在上面点“选择…”。Cookie 文件里有你的登录凭据，请不要分享给别人。
+            <a href="#" data-url="https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies">查看 yt-dlp 官方说明</a>
+          </div></div>
+        </div>
+      </details>
+    </div>
+  </section>
+</main>
+
+<!-- 新建任务窗口 -->
+<div class="mask" id="new-mask">
+  <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="new-title">
+    <div class="dlg-h" id="new-title">新建下载任务</div>
+    <div class="dlg-b">
+      <div class="field"><label for="new-links">链接</label>
+        <div><textarea class="area mono" id="new-links" rows="4" placeholder="每行粘贴一个视频网页链接或 m3u8 地址，可以一次粘贴多条" spellcheck="false"></textarea></div></div>
+      <div class="field"><label for="new-height">清晰度上限</label>
+        <div class="inline"><select class="select wide" id="new-height">
+          <option value="0">自动最高</option><option value="2160">2160p</option><option value="1440">1440p</option><option value="1080">1080p</option>
+          <option value="720">720p</option><option value="480">480p</option><option value="360">360p</option></select></div></div>
+      <div class="field"><label for="new-format">输出格式</label>
+        <div class="inline"><select class="select wide" id="new-format"><option value="mp4">MP4（推荐）</option><option value="mkv">MKV</option><option value="ts">TS</option><option value="m4a">M4A（仅音频）</option></select><span class="field-hint" id="new-format-hint"></span></div></div>
+      <div class="field"><label for="new-output">保存目录</label>
+        <div class="inline"><input class="input mono grow" id="new-output" spellcheck="false"><button class="btn" id="btn-new-pick">选择…</button></div></div>
+      <div class="res-h" id="new-res-h">解析结果</div>
+      <div class="res-list" id="new-results"><div class="res-empty">解析完成后，在这里为每条链接选择清晰度。</div></div>
+    </div>
+    <div class="dlg-f">
+      <span class="note" id="new-status">请仅下载你有权保存的视频内容</span>
+      <button class="btn" id="btn-new-close">关闭</button>
+      <button class="btn" id="btn-new-parse">解析链接</button>
+      <button class="btn primary" id="btn-new-add" disabled>加入队列并开始下载</button>
+    </div>
+  </div>
+</div>
+
+<!-- 通用弹窗 -->
+<div class="mask" id="modal-mask">
+  <div class="dlg small" id="modal-dlg" role="dialog" aria-modal="true">
+    <div class="dlg-h" id="modal-title"></div>
+    <div class="dlg-b"><div class="modal-text" id="modal-text"></div></div>
+    <div class="dlg-f" id="modal-actions"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>

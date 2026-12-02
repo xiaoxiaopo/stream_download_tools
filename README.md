@@ -2,7 +2,7 @@
 
 简体中文说明：[README.zh-CN.md](README.zh-CN.md)
 
-Windows desktop video downloader written in Go with a Fyne graphical interface. The Go backend handles HLS playlist parsing, segment downloads, AES-128 decryption, resume state, and TS concatenation. FFmpeg handles final container remuxing.
+Windows desktop video downloader written in Go with a Wails v3 interface. The window is an embedded web page (HTML/CSS/JS) rendered by the system WebView2 runtime; the Go backend handles HLS playlist parsing, segment downloads, AES-128 decryption, resume state, and TS concatenation. FFmpeg handles final container remuxing.
 
 ## Current scope
 
@@ -30,9 +30,18 @@ cd D:\.vscode\download_tools
 go run ./cmd/hlsgo
 ```
 
-Open `D:\.vscode\download_tools` as the VS Code folder, then press F5 and choose `HLSGo: 图形界面`. Paste one or more webpage or `.m3u8` URLs into the window, parse them, choose a quality, and add them to the queue. The first run checks for yt-dlp and FFmpeg and asks before downloading missing tools into `bin`.
+Open `D:\.vscode\download_tools` as the VS Code folder and run the command above from the integrated terminal. Click "新建任务", paste one or more webpage or `.m3u8` URLs, parse them, choose a quality, and add them to the queue. If yt-dlp or FFmpeg is missing, the window offers to download it into `bin`.
 
-The window includes a download queue, per-task pause/resume/cancel controls, progress, a saved history, output-folder selection, and tool status. Completed segments remain in each task's work directory and are reused when the task is resumed.
+The window includes a download queue, per-task pause/resume/cancel/retry controls, speed and remaining time, a saved history, output-folder selection, and tool status. Downloaded segments stay in each task's `.work` directory while a task is paused or has failed, so it resumes where it stopped; the directory is removed after a successful download.
 
-Fyne's desktop driver uses CGO on Windows. Build from a Go installation with a working MinGW-w64 GCC toolchain, as in the referenced TranslateTools project.
+## Build
 
+Requires Go 1.26 or later and the WebView2 runtime (included with Windows 10/11). No CGO, MinGW, Node.js or npm is needed.
+
+```powershell
+go build -tags production -ldflags="-H windowsgui -s -w" -o HLSGo.exe ./cmd/hlsgo
+```
+
+`-tags production` selects the Wails production asset server; `-H windowsgui` hides the console window.
+
+Task records and settings are stored in `%AppData%\HLSGo\tasks.json`. Run only one HLSGo at a time.

@@ -10,6 +10,19 @@ import (
 	"strings"
 )
 
+// parseMaster 解析主播放列表并挑选一个变体流。
+//
+// 返回值含义：
+//   - isMaster 为 false 时，输入本身就是媒体播放列表，返回的 URI 无意义，
+//     调用方应继续用原始地址解析媒体列表；
+//   - isMaster 为 true 时，返回的 URI 是选中变体流的绝对地址。
+//
+// 选择规则：先按 maxHeight 过滤（maxHeight<=0、高度未知的流一律保留），
+// 再在候选集中取 BANDWIDTH 最大者。这样"自动最高"会退化为取最高码率，
+// 而给定上限时会取该上限以内码率最高的一路。
+//
+// base 用于把相对地址解析成绝对地址；只有紧跟 #EXT-X-STREAM-INF 的
+// 第一行非空、非注释行才被视为变体流地址。
 func parseMaster(data []byte, base *url.URL, maxHeight int) (string, bool, error) {
 	s := bufio.NewScanner(bytes.NewReader(data))
 	var next *variant
@@ -60,6 +73,21 @@ func parseMaster(data []byte, base *url.URL, maxHeight int) (string, bool, error
 	return best.URI, true, nil
 }
 
+// parseMedia 解析媒体播放列表，提取分片列表、初始化段和加密信息。
+//
+// 支持的标签：EXT-X-MEDIA-SEQUENCE、EXT-X-KEY（NONE / AES-128）、
+// EXT-X-BYTERANGE、EXT-X-MAP、EXT-X-ENDLIST；其余标签（如
+// EXT-X-DISCONTINUITY、EXT-X-PROGRAM-DATE-TIME）被安全忽略。
+//
+// 关键状态说明：
+//   - sequence 从 EXT-X-MEDIA-SEQUENCE 起算，每个分片自增，用于推导隐式 IV；
+//   - currentKey 在遇到新的 EXT-X-KEY 时替换，写入分片前会深拷贝，
+//     因此同一分片不会被后续标签改写的密钥影响；
+//   - pendingRange 暂存 EXT-X-BYTERANGE，由下一个分片地址消费；
+//   - 省略偏移量的字节范围（"length@offset" 中的 @offset）按 HLS 规范
+//     续接同一 URI 上一次的结束位置，URI 变化时报错。
+//
+// 不支持的加密方式（SAMPLE-AES 等 DRM）会直接返回错误，避免产出损坏文件。
 func parseMedia(data []byte, base *url.URL) (playlist, error) {
 	var p playlist
 	s := bufio.NewScanner(bytes.NewReader(data))
@@ -157,6 +185,10 @@ func parseMedia(data []byte, base *url.URL) (playlist, error) {
 	return p, nil
 }
 
+// cloneKey 深拷贝密钥信息，保证每个分片持有独立的 IV 切片。
+//
+// 播放列表里一个 EXT-X-KEY 会作用到其后所有分片，如果直接共享同一个
+// *keyInfo，后续标签改写 IV 时会连带影响已入列的分片。
 func cloneKey(k *keyInfo) *keyInfo {
 	if k == nil {
 		return nil
@@ -166,6 +198,12 @@ func cloneKey(k *keyInfo) *keyInfo {
 	return &c
 }
 
+// parseAttrs 解析 HLS 标签中以逗号分隔的 KEY=VALUE 属性列表。
+//
+// 双引号内的逗号不作为分隔符，因此 URI="a,b.m3u8" 这类取值能被正确保留。
+// 结果键值两端的空白会被裁剪，值两端的双引号会被去掉。
+// 不含等号的片段（格式错误）被跳过而不是报错，以兼容不规范的播放列表。
+// 注意：本函数不处理转义引号（\"），符合 HLS 属性列表不使用转义的约定。
 func parseAttrs(s string) map[string]string {
 	out := map[string]string{}
 	var b strings.Builder

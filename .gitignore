@@ -10,3 +10,8 @@
 
 # Generated application binary.
 /HLSGo.exe
+
+# Browser authentication data must stay local.
+*cookie*.txt
+*Cookie*.txt
+*COOKIE*.txt
